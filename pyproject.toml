@@ -1,6 +1,6 @@
 [project]
 name = "yog"
-version = "0.3.0"
+version = "0.3.1"
 description = "PostgreSQL loader and ML data client for the yog market dataset"
 readme = "README.md"
 authors = [{ name = "IgnacyBerent", email = "2gb02ignac@gmail.com" }]

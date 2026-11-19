@@ -588,12 +588,12 @@ class Client:
         start: str | date | datetime | None = None,
         end: str | date | datetime | None = None,
         min_relevance: float = 0.0,
-        limit: int = 10_000,
+        limit: int | None = None,
     ) -> pd.DataFrame:
         topic_list = _as_list(topics)
         ticker_list = _as_list(tickers)
         conditions = []
-        params: dict[str, SqlParam] = {"limit": limit}
+        params: dict[str, SqlParam] = {}
         if start is not None:
             conditions.append("a.published_at >= :start")
             params["start"] = _as_datetime(start)
@@ -627,6 +627,10 @@ class Client:
         if topic_list or ticker_list:
             params["min_relevance"] = min_relevance
         where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+        limit_clause = ""
+        if limit is not None:
+            limit_clause = "LIMIT :limit"
+            params["limit"] = limit
         query = text(
             f"""
             SELECT a.id, a.published_at, a.title, a.url, a.canonical_url,
@@ -635,7 +639,7 @@ class Client:
             FROM news_articles a
             {where}
             ORDER BY a.published_at DESC
-            LIMIT :limit
+            {limit_clause}
             """
         )
         with self.engine.connect() as conn:
