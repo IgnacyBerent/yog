@@ -11,15 +11,19 @@ from yog.enums import BarInterval
 
 
 def test_bucket_minutes_for_intraday_intervals() -> None:
+    assert bucket_minutes(BarInterval.M5) == 5
+    assert bucket_minutes(BarInterval.M15) == 15
+    assert bucket_minutes(BarInterval.M30) == 30
     assert bucket_minutes(BarInterval.H1) == 60
     assert bucket_minutes(BarInterval.H4) == 240
+    assert bucket_minutes(BarInterval.H8) == 480
 
 
 def test_bucket_minutes_rejects_non_intraday_intervals() -> None:
     with pytest.raises(ValueError, match="not an intraday"):
         bucket_minutes(BarInterval.D1)
     with pytest.raises(ValueError, match="not an intraday"):
-        bucket_minutes(BarInterval.M5)
+        bucket_minutes(BarInterval.M1)
 
 
 def test_early_close_dates_include_thanksgiving_half_day() -> None:

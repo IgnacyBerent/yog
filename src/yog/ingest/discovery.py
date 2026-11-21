@@ -52,7 +52,6 @@ INTERVAL_TO_TIMEFRAME: dict[str, Timeframe] = {
     "1min": Timeframe.M1,
     "5min": Timeframe.M5,
 }
-SKIP_ONE_MINUTE = "1-minute intraday data is intentionally not loaded"
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,15 +125,6 @@ def _classify_intraday(rel: str, path: PurePosixPath, parts: tuple[str, ...]) ->
     symbol = _as_symbol(parts[3])
     if path.suffix.lower() != CSV_SUFFIX or timeframe is None or symbol is None:
         return None
-    if timeframe is Timeframe.M1:
-        return _spec(
-            rel,
-            kind=FileKind.SKIPPED,
-            dataset=Provider.ALPHA_VANTAGE,
-            symbol=symbol,
-            timeframe=timeframe,
-            skip_reason=SKIP_ONE_MINUTE,
-        )
     return _spec(
         rel,
         kind=FileKind.BAR,

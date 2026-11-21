@@ -19,11 +19,11 @@ def test_classify_intraday_bar() -> None:
     assert spec.timeframe is Timeframe.M5
 
 
-def test_classify_one_minute_is_skipped() -> None:
+def test_classify_one_minute_bar() -> None:
     spec = classify("alpha_vantage/TIME_SERIES_INTRADAY/1min/SPY/2024-01.csv")
 
     assert spec is not None
-    assert spec.kind is FileKind.SKIPPED
+    assert spec.kind is FileKind.BAR
     assert spec.timeframe is Timeframe.M1
 
 
@@ -49,11 +49,10 @@ def test_discover_files_counts_match_snapshot() -> None:
 
     assert len(specs) == 58_093
     assert counts == {
-        (FileKind.BAR, Provider.ALPHA_VANTAGE): 2_898,
+        (FileKind.BAR, Provider.ALPHA_VANTAGE): 5_796,
         (FileKind.DAILY_BAR, Provider.ALPHA_VANTAGE): 1,
         (FileKind.NEWS, Provider.ALPHA_VANTAGE): 9_679,
         (FileKind.OBSERVATION, Provider.ALPHA_VANTAGE): 20,
         (FileKind.OBSERVATION, Provider.FRED): 9,
         (FileKind.PUT_CALL, Provider.ALPHA_VANTAGE): 42_588,
-        (FileKind.SKIPPED, Provider.ALPHA_VANTAGE): 2_898,
     }

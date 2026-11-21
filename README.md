@@ -24,8 +24,8 @@ Design choices:
 
 - **PostgreSQL only.** No TimescaleDB or other extensions; the schema uses plain
   tables, composite primary keys and a BRIN index on `bars.ts`.
-- **5-minute intraday only.** The 2,898 one-minute files are recorded in the
-  manifest as `skipped` and never parsed.
+- **1-minute and 5-minute intraday.** Both the 2,898 one-minute files and the
+  5-minute files are loaded into `bars`.
 - **`NULL` is meaningful.** FRED missing values and missing put/call ratios are
   preserved as `NULL` rather than dropped or forward-filled.
 - **Deduplication by canonical URL.** News URLs are lower-cased, stripped of
@@ -80,7 +80,7 @@ Load specific stages (useful for a first run or to retry one kind):
 ```bash
 uv run yog ingest --kind observation --kind daily_bar
 uv run yog ingest --kind put_call
-uv run yog ingest --kind bar       # 5-minute OHLCV (the large table)
+uv run yog ingest --kind bar       # 1-minute and 5-minute OHLCV (the large table)
 uv run yog ingest --kind news      # parsed in a process pool
 ```
 
@@ -123,13 +123,13 @@ with yog.Client() as client:  # reads DATABASE_URL from the environment
     # Wide format: one column per series code, indexed by observation date
     macro_wide = client.series(["CPI", "UNEMPLOYMENT"], wide=True)
 
-    # Daily bars. Symbols without stored daily rows are derived from 5m bars.
+    # Daily bars. Symbols without stored daily rows are derived from 1m bars.
     spy = client.daily_bars("SPY", start="2024-01-01", end="2024-12-31")
     etfs = client.daily_bars(
         ["SPY", "XLE", "XLF"], start="2024-01-01", end="2024-12-31"
     )
 
-    # Derived 1h/4h/1d bars, regular US session only
+    # 1m bars, or 5m/15m/30m/1h/4h/8h/1d bars derived from 1m (regular US session)
     hourly = client.aggregated_bars(
         ["SPY", "XLE"],
         interval="1h",
@@ -137,7 +137,7 @@ with yog.Client() as client:  # reads DATABASE_URL from the environment
         end="2024-12-31",
     )
 
-    # Intraday bars: start and end are required
+    # Stored intraday bars (default 1m): start and end are required
     intraday = client.bars(
         ["SPY", "XLE"],
         timeframe="5m",
@@ -183,10 +183,12 @@ client = yog.Client("postgresql+psycopg://yog:yog@localhost:5432/yog")
 - `observations` — `(series_id, obs_date) → value`, with `value` nullable.
 - `daily_bars` — `(instrument_id, trade_date) → OHLCV`.
 - `bars` — `(instrument_id, timeframe, ts) → OHLCV`; `ts` is UTC and
-  `timeframe` is constrained to `1m`/`5m`. Only `5m` is populated.
-- Derived `1h`, `4h` and `1d` bars are computed by the client from stored `5m`
-  bars. They are not persisted in the database. Intraday derivations use the
-  regular US session, include early-close handling, and aggregate OHLCV as
+  `timeframe` is constrained to `1m`/`5m`. Both are populated.
+- `aggregated_bars` returns stored `1m` bars as they are. It computes `5m`,
+  `15m`, `30m`, `1h`, `4h` and `8h` bars from the stored `1m` bars, and `1d`
+  bars from `daily_bars`. An `8h` bucket is longer than the session, so it
+  gives one bar for each session. Derived bars are not persisted in the
+  database. Intraday derivations use the regular US session, include early-close handling, and aggregate OHLCV as
   first/max/min/last/sum.
 - `put_call_summaries` — daily full-chain put/call ratio per instrument.
 - `put_call_expirations` — ratio per `(trade_date, expiration_date)`.
@@ -200,7 +202,7 @@ Timestamps are stored as `timestamptz` in UTC. Alpha Vantage intraday bars are
 interpreted as `America/New_York` and converted; news timestamps use the same
 US Eastern assumption.
 
-The stored 5-minute series may be split/dividend adjusted depending on the
+The stored intraday series may be split/dividend adjusted depending on the
 source file. Derived bars inherit that adjustment. Compare derived SPY daily
 bars with the official `daily_bars` rows before mixing them in level-based
 features.

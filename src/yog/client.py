@@ -239,7 +239,7 @@ class Client:
         self,
         symbols: str | Sequence[str],
         *,
-        timeframe: Timeframe | str = Timeframe.M5,
+        timeframe: Timeframe | str = Timeframe.M1,
         start: str | date | datetime,
         end: str | date | datetime,
         max_rows: int = 2_000_000,
@@ -292,18 +292,27 @@ class Client:
         start: str | date | datetime,
         end: str | date | datetime,
     ) -> pd.DataFrame:
-        """Return bars aggregated to a derived interval."""
+        """Return bars aggregated from the stored 1-minute bars to an interval."""
         resolved = BarInterval(interval)
         wanted = _as_list(symbols)
         if not wanted:
             raise ValueError("at least one symbol is required")
-        if resolved is BarInterval.M5:
-            return self.bars(
-                wanted,
-                timeframe=Timeframe.M5,
-                start=start,
-                end=end,
-            )
+        if resolved is BarInterval.M1:
+            batches = list(self.iter_bars(wanted, start=start, end=end))
+            if not batches:
+                return pd.DataFrame(
+                    columns=[
+                        "symbol",
+                        "timeframe",
+                        "ts",
+                        "open",
+                        "high",
+                        "low",
+                        "close",
+                        "volume",
+                    ]
+                )
+            return pd.concat(batches, ignore_index=True)
         if resolved is BarInterval.D1:
             daily = self.daily_bars(wanted, start, end)
             daily["timeframe"] = resolved.value
@@ -330,7 +339,7 @@ class Client:
         )
         params: dict[str, SqlParamValue] = {
             "symbols": wanted,
-            "timeframe": Timeframe.M5.value,
+            "timeframe": Timeframe.M1.value,
             "interval": resolved.value,
             "bucket_minutes": bucket_minutes(resolved),
             "start_ts": start_ts,
@@ -399,7 +408,7 @@ class Client:
     ) -> pd.DataFrame:
         params: dict[str, SqlParamValue] = {
             "symbols": list(symbols),
-            "timeframe": Timeframe.M5.value,
+            "timeframe": Timeframe.M1.value,
         }
         start_clause = ""
         end_clause = ""
@@ -457,7 +466,7 @@ class Client:
         self,
         symbols: str | Sequence[str],
         *,
-        timeframe: Timeframe | str = Timeframe.M5,
+        timeframe: Timeframe | str = Timeframe.M1,
         start: str | date | datetime,
         end: str | date | datetime,
         batch_size: int = 100_000,

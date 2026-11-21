@@ -37,9 +37,13 @@ def test_timeframe_values_match_schema_constraint() -> None:
 
 def test_bar_interval_values_are_stable() -> None:
     assert {interval.value for interval in BarInterval} == {
+        "1m",
         "5m",
+        "15m",
+        "30m",
         "1h",
         "4h",
+        "8h",
         "1d",
     }
 
