@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     )
 
 EASTERN = ZoneInfo(EASTERN_TZ)
+MINUTES_PER_DAY = 24 * 60
 
 
 def _as_list(value: str | Sequence[str] | None) -> list[str] | None:
@@ -88,6 +89,11 @@ def _as_datetime(
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=EASTERN)
     return parsed.astimezone(UTC)
+
+
+def _bucket_shift_minutes(day_end: time) -> int:
+    """Return the minutes that move an Eastern ``day_end`` to the next midnight."""
+    return (MINUTES_PER_DAY - (day_end.hour * 60 + day_end.minute)) % MINUTES_PER_DAY
 
 
 class Client:
@@ -672,7 +678,14 @@ class Client:
         end: str | date | datetime | None = None,
         frequency: NewsFrequency | str = NewsFrequency.DAILY,
         min_relevance: float = 0.0,
+        day_end: time = time(0, 0),
     ) -> pd.DataFrame:
+        """Return the mean ticker sentiment for each bucket.
+
+        A bucket is a US/Eastern day, week or month. An article published at
+        ``day_end`` (US/Eastern) or later belongs to the next day. With the
+        default ``00:00`` a bucket is an Eastern calendar day.
+        """
         wanted = _as_list(tickers)
         if not wanted:
             raise ValueError("at least one ticker is required")
@@ -682,6 +695,8 @@ class Client:
             "tickers": wanted,
             "unit": freq.sql_unit,
             "min_relevance": min_relevance,
+            "shift_minutes": _bucket_shift_minutes(day_end),
+            "tz": EASTERN_TZ,
         }
         if start is not None:
             conditions.append("a.published_at >= :start")
@@ -692,7 +707,11 @@ class Client:
         query = text(
             f"""
             SELECT ts.ticker,
-                   date_trunc(:unit, a.published_at)::date AS bucket,
+                   date_trunc(
+                       :unit,
+                       (a.published_at AT TIME ZONE :tz)
+                       + :shift_minutes * INTERVAL '1 minute'
+                   )::date AS bucket,
                    count(*) AS article_count,
                    avg(ts.sentiment_score) AS avg_sentiment,
                    avg(ts.relevance_score) AS avg_relevance

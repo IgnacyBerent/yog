@@ -111,6 +111,8 @@ uv run yog validate
 `yog.Client` is synchronous and returns a `pandas.DataFrame`.
 
 ```python
+from datetime import time
+
 import yog
 
 with yog.Client() as client:  # reads DATABASE_URL from the environment
@@ -156,8 +158,10 @@ with yog.Client() as client:  # reads DATABASE_URL from the environment
     # News filtered by topic and/or ticker
     news = client.news(topics=["technology"], start="2024-01-01")
 
-    # Daily sentiment aggregation per ticker
+    # Daily sentiment aggregation per ticker (US/Eastern days)
     sentiment = client.news_sentiment("SPY", start="2024-01-01")
+    # Days that end at 16:00 US/Eastern: later articles go to the next day
+    after_close = client.news_sentiment("SPY", start="2024-01-01", day_end=time(16, 0))
 
     # Daily feature panel: prices + macro + news sentiment
     panel = client.panel(
