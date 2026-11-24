@@ -202,6 +202,13 @@ Timestamps are stored as `timestamptz` in UTC. Alpha Vantage intraday bars are
 interpreted as `America/New_York` and converted; news timestamps use the same
 US Eastern assumption.
 
+The client returns timestamps as UTC-aware values. A query boundary without a
+time zone (a date or a naive datetime) is read as `America/New_York`: a
+date-only `start` is 00:00 Eastern, and a date-only `end` is the last
+microsecond of that Eastern day. A `1d` bar from `aggregated_bars` has `ts` at
+the 09:30 Eastern session open, as the intraday buckets have `ts` at their
+start.
+
 The stored intraday series may be split/dividend adjusted depending on the
 source file. Derived bars inherit that adjustment. Compare derived SPY daily
 bars with the official `daily_bars` rows before mixing them in level-based

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Self
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from sqlalchemy import Engine, create_engine, select, text
 
-from yog.aggregation import bucket_minutes, early_close_dates
+from yog.aggregation import SESSION_OPEN, bucket_minutes, early_close_dates
 from yog.config import get_settings
 from yog.db.models import (
     Bar,
@@ -18,6 +19,7 @@ from yog.db.models import (
     Series,
 )
 from yog.enums import (
+    EASTERN_TZ,
     BarInterval,
     NewsFrequency,
     Provider,
@@ -35,6 +37,8 @@ if TYPE_CHECKING:
     SqlParamValue = (
         str | bytes | date | datetime | float | int | Sequence[str] | Sequence[date] | None
     )
+
+EASTERN = ZoneInfo(EASTERN_TZ)
 
 
 def _as_list(value: str | Sequence[str] | None) -> list[str] | None:
@@ -61,8 +65,9 @@ def _as_datetime(
 ) -> datetime | None:
     """Coerce a boundary into a UTC-aware ``datetime``.
 
-    Date-only strings and ``date`` objects are expanded to the start of the day,
-    or to the final microsecond of the day when ``end_of_day`` is set.
+    Naive values are read in the exchange time zone (US/Eastern). Date-only
+    strings and ``date`` objects are expanded to the start of the Eastern day,
+    or to the final microsecond of the Eastern day when ``end_of_day`` is set.
     """
     if value is None:
         return None
@@ -78,10 +83,11 @@ def _as_datetime(
             parsed = datetime.fromisoformat(text)
         except ValueError:
             parsed = datetime.combine(date.fromisoformat(text), time.min)
-    parsed = parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
     if end_of_day and date_only:
-        parsed = datetime.combine(parsed.date(), time.max, tzinfo=UTC)
-    return parsed
+        parsed = datetime.combine(parsed.date(), time.max)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=EASTERN)
+    return parsed.astimezone(UTC)
 
 
 class Client:
@@ -316,7 +322,8 @@ class Client:
         if resolved is BarInterval.D1:
             daily = self.daily_bars(wanted, start, end)
             daily["timeframe"] = resolved.value
-            daily["ts"] = pd.to_datetime(daily["trade_date"], utc=True)
+            session_open = pd.to_datetime(daily["trade_date"]) + pd.Timedelta(f"{SESSION_OPEN}:00")
+            daily["ts"] = session_open.dt.tz_localize(EASTERN).dt.tz_convert(UTC)
             return daily[
                 [
                     "symbol",

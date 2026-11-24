@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
+import pytest
+
 from yog.client import _as_date, _as_datetime
 
 
@@ -12,25 +14,36 @@ def test_as_date_accepts_strings_dates_and_datetimes() -> None:
     assert _as_date(None) is None
 
 
-def test_as_datetime_treats_date_only_as_start_of_day() -> None:
-    assert _as_datetime("2024-01-02") == datetime(2024, 1, 2, tzinfo=UTC)
-    assert _as_datetime(date(2024, 1, 2)) == datetime(2024, 1, 2, tzinfo=UTC)
+def test_as_datetime_treats_date_only_as_start_of_eastern_day() -> None:
+    # 00:00 EST is 05:00 UTC.
+    assert _as_datetime("2024-01-02") == datetime(2024, 1, 2, 5, tzinfo=UTC)
+    assert _as_datetime(date(2024, 1, 2)) == datetime(2024, 1, 2, 5, tzinfo=UTC)
+    # 00:00 EDT is 04:00 UTC.
+    assert _as_datetime(date(2024, 7, 2)) == datetime(2024, 7, 2, 4, tzinfo=UTC)
 
 
-def test_as_datetime_end_of_day_expands_date_only_values() -> None:
-    assert _as_datetime("2024-01-02", end_of_day=True) == datetime(
-        2024, 1, 2, 23, 59, 59, 999999, tzinfo=UTC
-    )
-    assert _as_datetime(date(2024, 1, 2), end_of_day=True) == datetime(
-        2024, 1, 2, 23, 59, 59, 999999, tzinfo=UTC
-    )
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2024-01-02", datetime(2024, 1, 3, 4, 59, 59, 999999, tzinfo=UTC)),
+        (date(2024, 1, 2), datetime(2024, 1, 3, 4, 59, 59, 999999, tzinfo=UTC)),
+        (date(2024, 7, 2), datetime(2024, 7, 3, 3, 59, 59, 999999, tzinfo=UTC)),
+    ],
+)
+def test_as_datetime_end_of_day_expands_to_end_of_eastern_day(
+    value: str | date, expected: datetime
+) -> None:
+    assert _as_datetime(value, end_of_day=True) == expected
 
 
 def test_as_datetime_keeps_explicit_timestamps() -> None:
     # Explicit times are never expanded even when end_of_day is requested.
     value = datetime(2024, 1, 2, 16, 0, tzinfo=UTC)
     assert _as_datetime(value, end_of_day=True) == value
-    assert _as_datetime("2024-01-02T16:00:00", end_of_day=True) == value
+    # A naive time is US/Eastern: 16:00 EST is 21:00 UTC.
+    assert _as_datetime("2024-01-02T16:00:00", end_of_day=True) == datetime(
+        2024, 1, 2, 21, 0, tzinfo=UTC
+    )
 
 
 def test_as_datetime_normalises_to_utc() -> None:
