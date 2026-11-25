@@ -125,6 +125,10 @@ with yog.Client() as client:  # reads DATABASE_URL from the environment
     # Wide format: one column per series code, indexed by observation date
     macro_wide = client.series(["CPI", "UNEMPLOYMENT"], wide=True)
 
+    # Long format for the feature selection: code, timestamp (UTC), value.
+    # timestamp is the observation date at 00:00 US/Eastern, not the release time.
+    macros = client.macros(["CPI", "INFLATION"], start="2015-01-01")
+
     # Daily bars. Symbols without stored daily rows are derived from 1m bars.
     spy = client.daily_bars("SPY", start="2024-01-01", end="2024-12-31")
     etfs = client.daily_bars(
@@ -140,7 +144,7 @@ with yog.Client() as client:  # reads DATABASE_URL from the environment
     )
 
     # Stored intraday bars (default 1m): start and end are required
-    intraday = client.bars(
+    intraday = client.symbols(
         ["SPY", "XLE"],
         timeframe="5m",
         start="2024-01-02",
@@ -267,7 +271,7 @@ The Compose service uses the `postgres:18-alpine` image and mounts the volume at
   asserts the measured counts, not catalogue size.
 - News ingestion deduplicates on canonical URL, so `news_articles` can be lower
   than the number of raw feed entries.
-- `client.bars()` requires `start` and `end` and refuses to return more than
+- `client.symbols()` requires `start` and `end` and refuses to return more than
   `max_rows` (default 2,000,000) to avoid accidental full-table loads.
 
 ## Attribution

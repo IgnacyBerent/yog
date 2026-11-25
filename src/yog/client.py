@@ -238,6 +238,30 @@ class Client:
             return wide_df
         return df
 
+    def macros(
+        self,
+        codes: str | Sequence[str],
+        *,
+        start: str | date | datetime | None = None,
+        end: str | date | datetime | None = None,
+    ) -> pd.DataFrame:
+        """Return the observations of macro series in long form.
+
+        The result has one row for each series and observation date, with the
+        columns ``code``, ``timestamp`` and ``value``. ``timestamp`` is the
+        observation date at 00:00 US/Eastern, in UTC. It is the reference
+        period of the value, not its release time.
+        """
+        observations = self.series(codes, start, end)
+        obs_date = pd.to_datetime(observations["obs_date"])
+        return pd.DataFrame(
+            {
+                "code": observations["code"],
+                "timestamp": obs_date.dt.tz_localize(EASTERN).dt.tz_convert(UTC),
+                "value": observations["value"],
+            }
+        )
+
     # ------------------------------------------------------------------ prices
     def daily_bars(
         self,
@@ -288,7 +312,7 @@ class Client:
             df = pd.concat([df, derived], ignore_index=True)
         return df.sort_values(["trade_date", "symbol"]).reset_index(drop=True)
 
-    def bars(
+    def symbols(
         self,
         symbols: str | Sequence[str],
         *,
