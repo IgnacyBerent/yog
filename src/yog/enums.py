@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import time
 from enum import StrEnum
 from typing import TypedDict
 
@@ -124,6 +125,36 @@ class BarInterval(StrEnum):
     H4 = "4h"
     H8 = "8h"
     D1 = "1d"
+
+
+class TradingSession(StrEnum):
+    """US/Eastern trading session that limits the bars of the client."""
+
+    REGULAR = "regular"
+    """09:30 to 16:00, 13:00 on early-close days."""
+    EXTENDED = "extended"
+    """04:00 to 20:00, 17:00 on early-close days."""
+
+    @property
+    def open_time(self) -> time:
+        """Return the local start of the session."""
+        return _SESSION_TIMES[self][0]
+
+    @property
+    def close_time(self) -> time:
+        """Return the local end of the session."""
+        return _SESSION_TIMES[self][1]
+
+    @property
+    def early_close_time(self) -> time:
+        """Return the local end of the session on early-close days."""
+        return _SESSION_TIMES[self][2]
+
+
+_SESSION_TIMES: dict[TradingSession, tuple[time, time, time]] = {
+    TradingSession.REGULAR: (time(9, 30), time(16, 0), time(13, 0)),
+    TradingSession.EXTENDED: (time(4, 0), time(20, 0), time(17, 0)),
+}
 
 
 class PutCallLevel(StrEnum):

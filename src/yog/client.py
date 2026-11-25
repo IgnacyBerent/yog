@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 from sqlalchemy import Engine, create_engine, select, text
 
-from yog.aggregation import SESSION_OPEN, bucket_minutes, early_close_dates
+from yog.aggregation import bucket_minutes, early_close_dates
 from yog.config import get_settings
 from yog.db.models import (
     Bar,
@@ -25,6 +25,7 @@ from yog.enums import (
     Provider,
     PutCallLevel,
     Timeframe,
+    TradingSession,
 )
 
 if TYPE_CHECKING:
@@ -94,6 +95,35 @@ def _as_datetime(
 def _bucket_shift_minutes(day_end: time) -> int:
     """Return the minutes that move an Eastern ``day_end`` to the next midnight."""
     return (MINUTES_PER_DAY - (day_end.hour * 60 + day_end.minute)) % MINUTES_PER_DAY
+
+
+def _session_params(session: TradingSession) -> dict[str, SqlParamValue]:
+    """Return the SQL bind parameters of the session window."""
+    return {
+        "open_time": f"{session.open_time:%H:%M}",
+        "close_time": f"{session.close_time:%H:%M}",
+        "early_close_time": f"{session.early_close_time:%H:%M}",
+    }
+
+
+def _session_rows(bars: pd.DataFrame, session: TradingSession) -> pd.DataFrame:
+    """Keep the bars whose ``ts`` is in the US/Eastern session window."""
+    if bars.empty:
+        return bars
+    local = bars["ts"].dt.tz_convert(EASTERN)
+    minutes = local.dt.hour * 60 + local.dt.minute
+    days = local.dt.normalize().dt.tz_localize(None)
+    early = pd.to_datetime(list(early_close_dates(days.min().date(), days.max().date())))
+    end = pd.Series(_minute_of_day(session.close_time), index=bars.index)
+    end = end.mask(days.isin(early), _minute_of_day(session.early_close_time))
+    keep = (minutes >= _minute_of_day(session.open_time)) & (minutes < end)
+    selected: pd.DataFrame = bars.loc[keep].reset_index(drop=True)
+    return selected
+
+
+def _minute_of_day(value: time) -> int:
+    """Return the minutes from 00:00 to ``value``."""
+    return value.hour * 60 + value.minute
 
 
 class Client:
@@ -214,10 +244,21 @@ class Client:
         symbols: str | Sequence[str],
         start: str | date | datetime | None = None,
         end: str | date | datetime | None = None,
+        *,
+        session: TradingSession = TradingSession.REGULAR,
     ) -> pd.DataFrame:
+        """Return daily bars for a trading session.
+
+        ``REGULAR`` returns the stored daily rows and derives the missing
+        symbols from the 1-minute bars. ``EXTENDED`` derives all symbols from
+        the 1-minute bars of the extended session.
+        """
         wanted = _as_list(symbols)
         if not wanted:
             raise ValueError("at least one symbol is required")
+        if session is TradingSession.EXTENDED:
+            extended = self._derived_daily_bars(wanted, start, end, session=session)
+            return extended.sort_values(["trade_date", "symbol"]).reset_index(drop=True)
         stmt = (
             select(
                 Instrument.symbol,
@@ -243,7 +284,7 @@ class Client:
         present = set(df["symbol"].unique()) if not df.empty else set()
         missing = [symbol for symbol in wanted if symbol not in present]
         if missing:
-            derived = self._derived_daily_bars(missing, start, end)
+            derived = self._derived_daily_bars(missing, start, end, session=session)
             df = pd.concat([df, derived], ignore_index=True)
         return df.sort_values(["trade_date", "symbol"]).reset_index(drop=True)
 
@@ -303,8 +344,13 @@ class Client:
         interval: BarInterval | str,
         start: str | date | datetime,
         end: str | date | datetime,
+        session: TradingSession = TradingSession.REGULAR,
     ) -> pd.DataFrame:
-        """Return bars aggregated from the stored 1-minute bars to an interval."""
+        """Return bars aggregated from the stored 1-minute bars to an interval.
+
+        All intervals keep only the bars of ``session``. The buckets start at
+        the session open. A ``1d`` bar has ``ts`` at the session open.
+        """
         resolved = BarInterval(interval)
         wanted = _as_list(symbols)
         if not wanted:
@@ -324,11 +370,14 @@ class Client:
                         "volume",
                     ]
                 )
-            return pd.concat(batches, ignore_index=True)
+            return _session_rows(pd.concat(batches, ignore_index=True), session)
         if resolved is BarInterval.D1:
-            daily = self.daily_bars(wanted, start, end)
+            daily = self.daily_bars(wanted, start, end, session=session)
             daily["timeframe"] = resolved.value
-            session_open = pd.to_datetime(daily["trade_date"]) + pd.Timedelta(f"{SESSION_OPEN}:00")
+            opening = session.open_time
+            session_open = pd.to_datetime(daily["trade_date"]) + pd.Timedelta(
+                hours=opening.hour, minutes=opening.minute
+            )
             daily["ts"] = session_open.dt.tz_localize(EASTERN).dt.tz_convert(UTC)
             return daily[
                 [
@@ -357,6 +406,7 @@ class Client:
             "bucket_minutes": bucket_minutes(resolved),
             "start_ts": start_ts,
             "end_ts": end_ts,
+            **_session_params(session),
         }
         early_clause = "FALSE"
         if early:
@@ -378,19 +428,19 @@ class Client:
             SELECT *,
                    local_ts::date AS trade_date,
                    FLOOR(
-                       EXTRACT(EPOCH FROM (local_ts::time - TIME '09:30'))
+                       EXTRACT(EPOCH FROM (local_ts::time - CAST(:open_time AS time)))
                        / (:bucket_minutes * 60.0)
                    )::int AS bucket_index
             FROM filtered
-            WHERE local_ts::time >= TIME '09:30'
+            WHERE local_ts::time >= CAST(:open_time AS time)
               AND local_ts::time < CASE
-                  WHEN {early_clause} THEN TIME '13:00'
-                  ELSE TIME '16:00'
+                  WHEN {early_clause} THEN CAST(:early_close_time AS time)
+                  ELSE CAST(:close_time AS time)
               END
         ),
         bucketed AS (
             SELECT *,
-                   trade_date + TIME '09:30'
+                   trade_date + CAST(:open_time AS time)
                    + (bucket_index * :bucket_minutes) * INTERVAL '1 minute'
                    AS bucket_start
             FROM session_bars
@@ -418,10 +468,13 @@ class Client:
         symbols: Sequence[str],
         start: str | date | datetime | None,
         end: str | date | datetime | None,
+        *,
+        session: TradingSession,
     ) -> pd.DataFrame:
         params: dict[str, SqlParamValue] = {
             "symbols": list(symbols),
             "timeframe": Timeframe.M1.value,
+            **_session_params(session),
         }
         start_clause = ""
         end_clause = ""
@@ -452,10 +505,10 @@ class Client:
             SELECT *,
                    local_ts::date AS trade_date
             FROM filtered
-            WHERE local_ts::time >= TIME '09:30'
+            WHERE local_ts::time >= CAST(:open_time AS time)
               AND local_ts::time < CASE
-                  WHEN {early_clause} THEN TIME '13:00'
-                  ELSE TIME '16:00'
+                  WHEN {early_clause} THEN CAST(:early_close_time AS time)
+                  ELSE CAST(:close_time AS time)
               END
         )
         SELECT symbol,

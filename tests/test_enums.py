@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import time
+
 from yog.catalog import INSTRUMENTS, SERIES
 from yog.enums import (
     BarInterval,
@@ -12,6 +14,7 @@ from yog.enums import (
     SeriesKind,
     Symbol,
     Timeframe,
+    TradingSession,
 )
 
 
@@ -73,3 +76,18 @@ def test_news_frequency_sql_units() -> None:
     assert NewsFrequency.DAILY.sql_unit == "day"
     assert NewsFrequency.WEEKLY.sql_unit == "week"
     assert NewsFrequency.MONTHLY.sql_unit == "month"
+
+
+def test_trading_session_times() -> None:
+    regular = TradingSession.REGULAR
+    extended = TradingSession.EXTENDED
+    assert (regular.open_time, regular.close_time, regular.early_close_time) == (
+        time(9, 30),
+        time(16, 0),
+        time(13, 0),
+    )
+    assert (extended.open_time, extended.close_time, extended.early_close_time) == (
+        time(4, 0),
+        time(20, 0),
+        time(17, 0),
+    )

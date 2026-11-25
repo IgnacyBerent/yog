@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time
 
+import pandas as pd
 import pytest
 
-from yog.client import _as_date, _as_datetime, _bucket_shift_minutes
+from yog.client import _as_date, _as_datetime, _bucket_shift_minutes, _session_rows
+from yog.enums import TradingSession
 
 
 def test_as_date_accepts_strings_dates_and_datetimes() -> None:
@@ -56,3 +58,38 @@ def test_as_datetime_normalises_to_utc() -> None:
 )
 def test_bucket_shift_moves_day_end_to_midnight(day_end: time, expected: int) -> None:
     assert _bucket_shift_minutes(day_end) == expected
+
+
+def _minute_bars(*local: str) -> pd.DataFrame:
+    ts = pd.to_datetime(list(local)).tz_localize("America/New_York").tz_convert(UTC)
+    return pd.DataFrame({"symbol": "SPY", "ts": ts, "close": range(len(ts))})
+
+
+@pytest.mark.parametrize(
+    ("session", "expected"),
+    [
+        (TradingSession.REGULAR, ["09:30", "15:59"]),
+        (TradingSession.EXTENDED, ["04:00", "09:29", "09:30", "15:59", "16:00", "19:59"]),
+    ],
+)
+def test_session_rows_keep_the_session_window(session: TradingSession, expected: list[str]) -> None:
+    clocks = ("03:59", "04:00", "09:29", "09:30", "15:59", "16:00", "19:59", "20:00")
+    bars = _minute_bars(*(f"2024-01-03 {clock}" for clock in clocks))
+    kept = _session_rows(bars, session)
+    clock = kept["ts"].dt.tz_convert("America/New_York").dt.strftime("%H:%M")
+    assert clock.tolist() == expected
+
+
+@pytest.mark.parametrize(
+    ("session", "expected"),
+    [
+        (TradingSession.REGULAR, ["12:59"]),
+        (TradingSession.EXTENDED, ["12:59", "13:00", "16:59"]),
+    ],
+)
+def test_session_rows_use_the_early_close(session: TradingSession, expected: list[str]) -> None:
+    # 2024-11-29 is the early-close day after Thanksgiving.
+    bars = _minute_bars(*(f"2024-11-29 {clock}" for clock in ("12:59", "13:00", "16:59", "17:00")))
+    kept = _session_rows(bars, session)
+    clock = kept["ts"].dt.tz_convert("America/New_York").dt.strftime("%H:%M")
+    assert clock.tolist() == expected
