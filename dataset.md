@@ -2,13 +2,15 @@
 
 Market and macroeconomic dataset.
 
-The data was fetched from two public providers:
+The data was fetched from three public providers:
 
 - **[Alpha Vantage](https://www.alphavantage.co/documentation/)** — equity/ETF time
   series, options statistics, news sentiment, commodities and US economic
   indicators.
 - **[FRED](https://fred.stlouisfed.org/)** (Federal Reserve Bank of St. Louis) —
   additional US macroeconomic and financial series.
+- **[Cboe](https://www.cboe.com/tradable_products/vix/vix_historical_data/)** —
+  daily open, high, low and close of the VIX volatility index.
 
 Descriptions in this document are taken from the official provider
 documentation (Alpha Vantage documentation page and the individual FRED series
@@ -32,6 +34,7 @@ series therefore end in mid/late October 2026.
   - [Commodities](#commodities)
   - [Economic indicators](#economic-indicators)
 - [FRED data](#fred-data)
+- [CBOE data](#cboe-data)
 - [File formats](#file-formats)
 - [Notes and caveats](#notes-and-caveats)
 - [Attribution and terms](#attribution-and-terms)
@@ -62,6 +65,9 @@ dataset/
     │   ├── TREASURY_YIELD/daily/<maturity>.csv
     │   ├── UNEMPLOYMENT.csv
     │   └── WTI/daily.csv
+    ├── cboe/
+    │   ├── VIX_History.csv
+    │   └── VIX_{OPEN,HIGH,LOW,CLOSE}.csv
     └── fred/
         ├── BAA10Y.csv
         ├── DTWEXBGS.csv
@@ -88,8 +94,10 @@ dataset/
 | Commodities (`WTI`, `BRENT`, `NATURAL_GAS`, `COPPER`, `GOLD_SILVER_HISTORY`) | 6 | 1980 → 2026 | Daily / monthly |
 | Economic indicators (Alpha Vantage) | 14 | 1913 → 2026 | Daily / monthly / quarterly / annual |
 | FRED series | 9 | 1919 → 2026 | Daily / weekly / monthly |
+| CBOE VIX (`cboe/`) | 5 | 1990-01-02 → 2026-11-26 | Daily OHLC |
 
-Total: **58,093 files**, approximately **6.9 GB**.
+Total: **58,098 files** (58,097 loaded; the original `VIX_History.csv` is
+kept for reference only), approximately **6.9 GB**.
 
 ---
 
@@ -438,6 +446,54 @@ Source: <https://fred.stlouisfed.org/>. Files use the columns
 
 ---
 
+## CBOE data
+
+Source: <https://www.cboe.com/tradable_products/vix/vix_historical_data/>
+(Cboe Global Markets, "VIX Historical Data", file `VIX_History.csv`, captured
+2026-11-27). The original file has the columns `DATE,OPEN,HIGH,LOW,CLOSE`,
+dates as `MM/DD/YYYY`, oldest first, 9,325 rows from 1990-01-02 to
+2026-11-26, with no empty cells and no duplicate dates.
+
+yog loads one scalar series for each price column. The original file is split
+into 4 files with the columns `timestamp,value` (ISO dates, oldest first,
+values unchanged):
+
+| File | Series | Description | Units | Frequency | Coverage |
+| --- | --- | --- | --- | --- | --- |
+| `VIX_OPEN.csv` | `VIX_OPEN` | Daily open of the VIX | Index | Daily | 1990-01-02 → 2026-11-26 |
+| `VIX_HIGH.csv` | `VIX_HIGH` | Daily high of the VIX | Index | Daily | 1990-01-02 → 2026-11-26 |
+| `VIX_LOW.csv` | `VIX_LOW` | Daily low of the VIX | Index | Daily | 1990-01-02 → 2026-11-26 |
+| `VIX_CLOSE.csv` | `VIX_CLOSE` | Daily close of the VIX | Index | Daily | 1990-01-02 → 2026-11-26 |
+
+The split was made with this script (run from `dataset/raw/cboe/`):
+
+```python
+import csv
+from datetime import datetime
+
+with open("VIX_History.csv", newline="") as handle:
+    rows = list(csv.DictReader(handle))
+for column in ("OPEN", "HIGH", "LOW", "CLOSE"):
+    with open(f"VIX_{column}.csv", "w", newline="") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(["timestamp", "value"])
+        for row in rows:
+            day = datetime.strptime(row["DATE"], "%m/%d/%Y").date()
+            writer.writerow([day.isoformat(), row[column]])
+```
+
+### CBOE source notes
+
+- `VIX_CLOSE` is equal to FRED `VIXCLS` on all 9,300 shared dates. FRED ends
+  earlier (2026-10-22), so Cboe adds 25 sessions. FRED has a value for
+  1999-12-31, which the Cboe file does not have.
+- The VIX settles at 16:15 ET, after the regular equity close (16:00 ET).
+- In the early years, 506 rows have open = high = low = close (only a close
+  was recorded). Some rows in 1992 have a high below the open or a low above
+  the close. The values are kept as published.
+
+---
+
 ## File formats
 
 ### CSV files
@@ -449,6 +505,9 @@ All CSV files have a header row and comma-separated values.
   (single-series indicators).
 - FRED CSVs are sorted **oldest first** and use
   `observation_date,<SERIES_ID>`.
+- CBOE series CSVs (`cboe/VIX_<COLUMN>.csv`) are sorted **oldest first** and
+  use `timestamp,value`. The original `VIX_History.csv` uses
+  `DATE,OPEN,HIGH,LOW,CLOSE` with `MM/DD/YYYY` dates.
 
 ### JSON files
 
@@ -465,7 +524,8 @@ All CSV files have a header row and comma-separated values.
 ## Notes and caveats
 
 - **Snapshot, not a live feed.** All files are a point-in-time capture from
-  around 2026-10-23/24. Newer observations may exist at the provider.
+  around 2026-10-23/24 (the CBOE files from 2026-11-27). Newer observations
+  may exist at the provider.
 - **No cleaning applied.** Data is stored as fetched. Missing observations can
   appear as empty fields (FRED) or `"."` (some Alpha Vantage endpoints).
 - **Different orderings.** Remember that Alpha Vantage CSVs are newest-first
@@ -495,6 +555,9 @@ All CSV files have a header row and comma-separated values.
   and the copyright/citation requirements noted on each series page. Some series
   (e.g., `BAA10Y`, `NFCI`, `UMCSENT`, `VIXCLS`) carry third-party copyright and
   require citation.
+- **Cboe** — <https://www.cboe.com/tradable_products/vix/vix_historical_data/>.
+  VIX® is a registered trademark of Cboe Exchange, Inc. The historical data is
+  subject to the Cboe [terms of use](https://www.cboe.com/about/legal/).
 
 Suggested citation format for FRED series:
 

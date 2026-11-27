@@ -12,13 +12,13 @@ its full description and source attribution.
 
 | Source | Table | Rows (expected) |
 | --- | --- | ---: |
-| Alpha Vantage + FRED scalar series | `observations` | 198,466 |
+| Alpha Vantage + FRED + Cboe VIX scalar series | `observations` | 235,766 |
 | Alpha Vantage daily OHLCV (SPY) | `daily_bars` | 6,786 |
 | Alpha Vantage 5-minute OHLCV (9 ETFs) | `bars` | 5,835,411 |
 | Put/call ratio summaries | `put_call_summaries` | 42,587 |
 | Put/call ratios by expiration | `put_call_expirations` | 535,325 |
 | News sentiment articles | `news_articles` | 1,447,580 (after URL dedup) |
-| File manifest | `ingest_files` | 58,093 |
+| File manifest | `ingest_files` | 58,097 |
 
 Design choices:
 

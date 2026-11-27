@@ -105,17 +105,20 @@ def _as_symbol(value: str) -> Symbol | None:
         return None
 
 
-def _classify_fred(rel: str, path: PurePosixPath, parts: tuple[str, ...]) -> FileSpec | None:
+def _classify_series_file(
+    rel: str, path: PurePosixPath, parts: tuple[str, ...], provider: Provider
+) -> FileSpec | None:
+    """Map ``<provider>/<CODE>.csv`` to the observations of one catalogue series."""
     if len(parts) != 2 or path.suffix.lower() != CSV_SUFFIX:
         return None
     code = _as_series_code(path.stem)
-    if code is None or (Provider.FRED, code) not in SERIES_BY_KEY:
+    if code is None or (provider, code) not in SERIES_BY_KEY:
         return None
     return _spec(
         rel,
         kind=FileKind.OBSERVATION,
-        dataset=Provider.FRED,
-        provider=Provider.FRED,
+        dataset=provider,
+        provider=provider,
         code=code,
     )
 
@@ -260,9 +263,9 @@ def classify(rel: str) -> FileSpec | None:
         provider = Provider(parts[0])
     except ValueError:
         return None
-    if provider is Provider.FRED:
-        return _classify_fred(rel, path, parts)
-    return _classify_alpha_vantage(rel, path, parts)
+    if provider is Provider.ALPHA_VANTAGE:
+        return _classify_alpha_vantage(rel, path, parts)
+    return _classify_series_file(rel, path, parts, provider)
 
 
 def discover_files(data_root: Path) -> list[FileSpec]:

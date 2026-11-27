@@ -10,6 +10,7 @@ class Provider(StrEnum):
 
     ALPHA_VANTAGE = "alpha_vantage"
     FRED = "fred"
+    CBOE = "cboe"
 
 
 class Symbol(StrEnum):
@@ -58,6 +59,10 @@ class SeriesCode(StrEnum):
     T5YIE = "T5YIE"
     UMCSENT = "UMCSENT"
     VIXCLS = "VIXCLS"
+    VIX_OPEN = "VIX_OPEN"
+    VIX_HIGH = "VIX_HIGH"
+    VIX_LOW = "VIX_LOW"
+    VIX_CLOSE = "VIX_CLOSE"
 
 
 class Frequency(StrEnum):
