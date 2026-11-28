@@ -12,20 +12,20 @@ its full description and source attribution.
 
 | Source | Table | Rows (expected) |
 | --- | --- | ---: |
-| Alpha Vantage + FRED scalar series | `observations` | 198,466 |
+| Alpha Vantage + FRED + Cboe VIX scalar series | `observations` | 235,766 |
 | Alpha Vantage daily OHLCV (SPY) | `daily_bars` | 6,786 |
 | Alpha Vantage 5-minute OHLCV (9 ETFs) | `bars` | 5,835,411 |
 | Put/call ratio summaries | `put_call_summaries` | 42,587 |
 | Put/call ratios by expiration | `put_call_expirations` | 535,325 |
 | News sentiment articles | `news_articles` | 1,447,580 (after URL dedup) |
-| File manifest | `ingest_files` | 58,093 |
+| File manifest | `ingest_files` | 58,097 |
 
 Design choices:
 
 - **PostgreSQL only.** No TimescaleDB or other extensions; the schema uses plain
   tables, composite primary keys and a BRIN index on `bars.ts`.
-- **5-minute intraday only.** The 2,898 one-minute files are recorded in the
-  manifest as `skipped` and never parsed.
+- **1-minute and 5-minute intraday.** Both the 2,898 one-minute files and the
+  5-minute files are loaded into `bars`.
 - **`NULL` is meaningful.** FRED missing values and missing put/call ratios are
   preserved as `NULL` rather than dropped or forward-filled.
 - **Deduplication by canonical URL.** News URLs are lower-cased, stripped of
@@ -80,7 +80,7 @@ Load specific stages (useful for a first run or to retry one kind):
 ```bash
 uv run yog ingest --kind observation --kind daily_bar
 uv run yog ingest --kind put_call
-uv run yog ingest --kind bar       # 5-minute OHLCV (the large table)
+uv run yog ingest --kind bar       # 1-minute and 5-minute OHLCV (the large table)
 uv run yog ingest --kind news      # parsed in a process pool
 ```
 
@@ -111,6 +111,8 @@ uv run yog validate
 `yog.Client` is synchronous and returns a `pandas.DataFrame`.
 
 ```python
+from datetime import time
+
 import yog
 
 with yog.Client() as client:  # reads DATABASE_URL from the environment
@@ -123,13 +125,17 @@ with yog.Client() as client:  # reads DATABASE_URL from the environment
     # Wide format: one column per series code, indexed by observation date
     macro_wide = client.series(["CPI", "UNEMPLOYMENT"], wide=True)
 
-    # Daily bars. Symbols without stored daily rows are derived from 5m bars.
+    # Long format for the feature selection: code, timestamp (UTC), value.
+    # timestamp is the observation date at 00:00 US/Eastern, not the release time.
+    macros = client.macros(["CPI", "INFLATION"], start="2015-01-01")
+
+    # Daily bars. Symbols without stored daily rows are derived from 1m bars.
     spy = client.daily_bars("SPY", start="2024-01-01", end="2024-12-31")
     etfs = client.daily_bars(
         ["SPY", "XLE", "XLF"], start="2024-01-01", end="2024-12-31"
     )
 
-    # Derived 1h/4h/1d bars, regular US session only
+    # 1m bars, or 5m/15m/30m/1h/4h/8h/1d bars derived from 1m (regular US session)
     hourly = client.aggregated_bars(
         ["SPY", "XLE"],
         interval="1h",
@@ -137,8 +143,8 @@ with yog.Client() as client:  # reads DATABASE_URL from the environment
         end="2024-12-31",
     )
 
-    # Intraday bars: start and end are required
-    intraday = client.bars(
+    # Stored intraday bars (default 1m): start and end are required
+    intraday = client.symbols(
         ["SPY", "XLE"],
         timeframe="5m",
         start="2024-01-02",
@@ -156,8 +162,10 @@ with yog.Client() as client:  # reads DATABASE_URL from the environment
     # News filtered by topic and/or ticker
     news = client.news(topics=["technology"], start="2024-01-01")
 
-    # Daily sentiment aggregation per ticker
+    # Daily sentiment aggregation per ticker (US/Eastern days)
     sentiment = client.news_sentiment("SPY", start="2024-01-01")
+    # Days that end at 16:00 US/Eastern: later articles go to the next day
+    after_close = client.news_sentiment("SPY", start="2024-01-01", day_end=time(16, 0))
 
     # Daily feature panel: prices + macro + news sentiment
     panel = client.panel(
@@ -183,10 +191,12 @@ client = yog.Client("postgresql+psycopg://yog:yog@localhost:5432/yog")
 - `observations` — `(series_id, obs_date) → value`, with `value` nullable.
 - `daily_bars` — `(instrument_id, trade_date) → OHLCV`.
 - `bars` — `(instrument_id, timeframe, ts) → OHLCV`; `ts` is UTC and
-  `timeframe` is constrained to `1m`/`5m`. Only `5m` is populated.
-- Derived `1h`, `4h` and `1d` bars are computed by the client from stored `5m`
-  bars. They are not persisted in the database. Intraday derivations use the
-  regular US session, include early-close handling, and aggregate OHLCV as
+  `timeframe` is constrained to `1m`/`5m`. Both are populated.
+- `aggregated_bars` returns stored `1m` bars as they are. It computes `5m`,
+  `15m`, `30m`, `1h`, `4h` and `8h` bars from the stored `1m` bars, and `1d`
+  bars from `daily_bars`. An `8h` bucket is longer than the session, so it
+  gives one bar for each session. Derived bars are not persisted in the
+  database. Intraday derivations use the regular US session, include early-close handling, and aggregate OHLCV as
   first/max/min/last/sum.
 - `put_call_summaries` — daily full-chain put/call ratio per instrument.
 - `put_call_expirations` — ratio per `(trade_date, expiration_date)`.
@@ -200,7 +210,14 @@ Timestamps are stored as `timestamptz` in UTC. Alpha Vantage intraday bars are
 interpreted as `America/New_York` and converted; news timestamps use the same
 US Eastern assumption.
 
-The stored 5-minute series may be split/dividend adjusted depending on the
+The client returns timestamps as UTC-aware values. A query boundary without a
+time zone (a date or a naive datetime) is read as `America/New_York`: a
+date-only `start` is 00:00 Eastern, and a date-only `end` is the last
+microsecond of that Eastern day. A `1d` bar from `aggregated_bars` has `ts` at
+the 09:30 Eastern session open, as the intraday buckets have `ts` at their
+start.
+
+The stored intraday series may be split/dividend adjusted depending on the
 source file. Derived bars inherit that adjustment. Compare derived SPY daily
 bars with the official `daily_bars` rows before mixing them in level-based
 features.
@@ -254,7 +271,7 @@ The Compose service uses the `postgres:18-alpine` image and mounts the volume at
   asserts the measured counts, not catalogue size.
 - News ingestion deduplicates on canonical URL, so `news_articles` can be lower
   than the number of raw feed entries.
-- `client.bars()` requires `start` and `end` and refuses to return more than
+- `client.symbols()` requires `start` and `end` and refuses to return more than
   `max_rows` (default 2,000,000) to avoid accidental full-table loads.
 
 ## Attribution
