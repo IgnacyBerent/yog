@@ -14,12 +14,13 @@ if TYPE_CHECKING:
     from datetime import date
 
 CALENDAR_NAME = "XNYS"
-SESSION_OPEN = "09:30"
-SESSION_CLOSE = "16:00"
-EARLY_CLOSE = "13:00"
 BUCKET_MINUTES: dict[BarInterval, int] = {
+    BarInterval.M5: 5,
+    BarInterval.M15: 15,
+    BarInterval.M30: 30,
     BarInterval.H1: 60,
     BarInterval.H4: 240,
+    BarInterval.H8: 480,
 }
 
 

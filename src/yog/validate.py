@@ -26,13 +26,13 @@ TABLE_COUNTS: dict[str, str] = {
 
 EXPECTED: dict[str, int] = {
     "instruments": 9,
-    "series": 29,
-    "observations": 198_466,
+    "series": 33,
+    "observations": 235_766,
     "daily_bars": 6_786,
     "bars": 5_832_513,
     "put_call_summaries": 42_587,
     "put_call_expirations": 535_325,
-    "ingest_files": 58_093,
+    "ingest_files": 58_097,
 }
 
 NEWS_ARTICLES_MIN = 1_000_000

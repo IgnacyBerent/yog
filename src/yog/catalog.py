@@ -371,6 +371,28 @@ SERIES: tuple[SeriesSpec, ...] = (
         ),
         unit="index, not seasonally adjusted",
     ),
+    # CBOE VIX daily OHLC, split from VIX_History.csv into one file per column
+    *(
+        SeriesSpec(
+            provider=Provider.CBOE,
+            code=code,
+            name=f"CBOE Volatility Index: VIX {label}",
+            frequency=Frequency.DAILY,
+            kind=SeriesKind.INDEX,
+            description=(
+                f"Daily {label.lower()} of the CBOE Volatility Index (VIX), the market "
+                "expectation of 30-day volatility conveyed by S&P 500 index option prices."
+            ),
+            unit="index",
+            source_url="https://www.cboe.com/tradable_products/vix/vix_historical_data/",
+        )
+        for code, label in (
+            (SeriesCode.VIX_OPEN, "Open"),
+            (SeriesCode.VIX_HIGH, "High"),
+            (SeriesCode.VIX_LOW, "Low"),
+            (SeriesCode.VIX_CLOSE, "Close"),
+        )
+    ),
 )
 
 SERIES_BY_KEY: dict[tuple[Provider, SeriesCode], SeriesSpec] = {

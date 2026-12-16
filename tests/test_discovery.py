@@ -19,11 +19,11 @@ def test_classify_intraday_bar() -> None:
     assert spec.timeframe is Timeframe.M5
 
 
-def test_classify_one_minute_is_skipped() -> None:
+def test_classify_one_minute_bar() -> None:
     spec = classify("alpha_vantage/TIME_SERIES_INTRADAY/1min/SPY/2024-01.csv")
 
     assert spec is not None
-    assert spec.kind is FileKind.SKIPPED
+    assert spec.kind is FileKind.BAR
     assert spec.timeframe is Timeframe.M1
 
 
@@ -33,6 +33,25 @@ def test_classify_treasury_csv() -> None:
     assert spec is not None
     assert spec.kind is FileKind.OBSERVATION
     assert spec.code is SeriesCode.TREASURY_YIELD_10YEAR
+
+
+def test_classify_cboe_series_csv() -> None:
+    spec = classify("cboe/VIX_CLOSE.csv")
+
+    assert spec is not None
+    assert spec.kind is FileKind.OBSERVATION
+    assert spec.dataset is Provider.CBOE
+    assert spec.provider is Provider.CBOE
+    assert spec.code is SeriesCode.VIX_CLOSE
+
+
+def test_classify_cboe_original_history_is_ignored() -> None:
+    assert classify("cboe/VIX_History.csv") is None
+
+
+def test_classify_series_of_another_provider_is_ignored() -> None:
+    assert classify("cboe/VIXCLS.csv") is None
+    assert classify("fred/VIX_CLOSE.csv") is None
 
 
 def test_classify_unknown_symbol_is_ignored() -> None:
@@ -47,13 +66,13 @@ def test_discover_files_counts_match_snapshot() -> None:
     specs = discover_files(data_root)
     counts = Counter((spec.kind, spec.dataset) for spec in specs)
 
-    assert len(specs) == 58_093
+    assert len(specs) == 58_097
     assert counts == {
-        (FileKind.BAR, Provider.ALPHA_VANTAGE): 2_898,
+        (FileKind.BAR, Provider.ALPHA_VANTAGE): 5_796,
         (FileKind.DAILY_BAR, Provider.ALPHA_VANTAGE): 1,
+        (FileKind.OBSERVATION, Provider.CBOE): 4,
         (FileKind.NEWS, Provider.ALPHA_VANTAGE): 9_679,
         (FileKind.OBSERVATION, Provider.ALPHA_VANTAGE): 20,
         (FileKind.OBSERVATION, Provider.FRED): 9,
         (FileKind.PUT_CALL, Provider.ALPHA_VANTAGE): 42_588,
-        (FileKind.SKIPPED, Provider.ALPHA_VANTAGE): 2_898,
     }
